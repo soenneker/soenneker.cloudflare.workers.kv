@@ -156,8 +156,9 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (WorkersKvApiResponseCommonFailure ex) when (ex.ResponseStatusCode == 404)
         {
-            _logger.LogDebug("KV value for key {KeyName} in namespace {NamespaceId} was not found", keyName,
-                namespaceId);
+            if (_logger.IsEnabled(LogLevel.Debug))
+                _logger.LogDebug("KV value for key {KeyName} in namespace {NamespaceId} was not found", keyName,
+                    namespaceId);
             return null;
         }
         catch (WorkersKvApiResponseCommonFailure ex)
@@ -312,8 +313,9 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (WorkersKvApiResponseCommonFailure ex) when (ex.ResponseStatusCode == 404)
         {
-            _logger.LogDebug("KV metadata for key {KeyName} in namespace {NamespaceId} was not found", keyName,
-                namespaceId);
+            if (_logger.IsEnabled(LogLevel.Debug))
+                _logger.LogDebug("KV metadata for key {KeyName} in namespace {NamespaceId} was not found", keyName,
+                    namespaceId);
             return null;
         }
         catch (WorkersKvApiResponseCommonFailure ex)
@@ -340,7 +342,8 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentNullException.ThrowIfNull(keys);
         if (keys.Count > 100)
             throw new ArgumentException("Maximum 100 keys allowed for bulk get.", nameof(keys));
-        _logger.LogDebug("Bulk getting {Count} KV keys from namespace {NamespaceId}", keys.Count, namespaceId);
+        if (_logger.IsEnabled(LogLevel.Debug))
+            _logger.LogDebug("Bulk getting {Count} KV keys from namespace {NamespaceId}", keys.Count, namespaceId);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new WorkersKvNamespaceGetMultipleKeyValuePairsRequest
         {
@@ -369,7 +372,8 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentNullException.ThrowIfNull(pairs);
         if (pairs.Count > 10000)
             throw new ArgumentException("Maximum 10,000 pairs allowed for bulk put.", nameof(pairs));
-        _logger.LogDebug("Bulk putting {Count} KV pairs to namespace {NamespaceId}", pairs.Count, namespaceId);
+        if (_logger.IsEnabled(LogLevel.Debug))
+            _logger.LogDebug("Bulk putting {Count} KV pairs to namespace {NamespaceId}", pairs.Count, namespaceId);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new List<WorkersKvBulkWriteItem>(pairs);
         try
@@ -393,7 +397,8 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentNullException.ThrowIfNull(keys);
         if (keys.Count > 10000)
             throw new ArgumentException("Maximum 10,000 keys allowed for bulk delete.", nameof(keys));
-        _logger.LogDebug("Bulk deleting {Count} KV keys from namespace {NamespaceId}", keys.Count, namespaceId);
+        if (_logger.IsEnabled(LogLevel.Debug))
+            _logger.LogDebug("Bulk deleting {Count} KV keys from namespace {NamespaceId}", keys.Count, namespaceId);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new List<string>(keys);
         try
