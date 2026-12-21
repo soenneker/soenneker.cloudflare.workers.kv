@@ -10,7 +10,7 @@ using Soenneker.Extensions.ValueTask;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Soenneker.Extensions.Stream;
@@ -20,6 +20,93 @@ namespace Soenneker.Cloudflare.Workers.Kv;
 /// <inheritdoc cref="ICloudflareWorkersKvUtil" />
 public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
 {
+    private static readonly Action<ILogger, string?, Exception?> _logListNamespacesDebug =
+        LoggerMessage.Define<string?>(LogLevel.Debug, default, "Listing KV namespaces for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, Exception?> _logListNamespacesFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to list KV namespaces for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logCreateNamespace =
+        LoggerMessage.Define<string?, string?>(LogLevel.Information, default, "Creating KV namespace {Title} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logCreateNamespaceFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to create KV namespace {Title} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetNamespaceDebug =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "Getting KV namespace {NamespaceId} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetNamespaceFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to get KV namespace {NamespaceId} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, string?, Exception?> _logRenameNamespace =
+        LoggerMessage.Define<string?, string?, string?>(LogLevel.Information, default, "Renaming KV namespace {NamespaceId} to {Title} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logRenameNamespaceFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to rename KV namespace {NamespaceId} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logDeleteNamespace =
+        LoggerMessage.Define<string?, string?>(LogLevel.Information, default, "Deleting KV namespace {NamespaceId} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logDeleteNamespaceFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to delete KV namespace {NamespaceId} for account {AccountId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetValueDebug =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "Getting KV value for key {KeyName} in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetValueNotFound =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "KV value for key {KeyName} in namespace {NamespaceId} was not found");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetValueFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to get KV value for key {KeyName} in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logPutValueDebug =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "Putting KV value for key {KeyName} in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logPutValueFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to put KV value for key {KeyName} in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logDeleteKeyDebug =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "Deleting KV key {KeyName} from namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logDeleteKeyNotFound =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "KV key {KeyName} in namespace {NamespaceId} was already absent");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logDeleteKeyFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to delete KV key {KeyName} from namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, Exception?> _logListKeysDebug =
+        LoggerMessage.Define<string?>(LogLevel.Debug, default, "Listing KV keys in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, Exception?> _logListKeysFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to list KV keys in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetKeyMetadataDebug =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "Getting KV metadata for key {KeyName} in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetKeyMetadataNotFound =
+        LoggerMessage.Define<string?, string?>(LogLevel.Debug, default, "KV metadata for key {KeyName} in namespace {NamespaceId} was not found");
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetKeyMetadataFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to get KV metadata for key {KeyName} in namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, int, string?, Exception?> _logBulkGetDebug =
+        LoggerMessage.Define<int, string?>(LogLevel.Debug, default, "Bulk getting {Count} KV keys from namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, Exception?> _logBulkGetFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to bulk get KV keys from namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, int, string?, Exception?> _logBulkPutDebug =
+        LoggerMessage.Define<int, string?>(LogLevel.Debug, default, "Bulk putting {Count} KV pairs to namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, Exception?> _logBulkPutFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to bulk put KV pairs to namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, int, string?, Exception?> _logBulkDeleteDebug =
+        LoggerMessage.Define<int, string?>(LogLevel.Debug, default, "Bulk deleting {Count} KV keys from namespace {NamespaceId}");
+
+    private static readonly Action<ILogger, string?, Exception?> _logBulkDeleteFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to bulk delete KV keys from namespace {NamespaceId}");
+
     private readonly ICloudflareClientUtil _clientUtil;
     private readonly ILogger<CloudflareWorkersKvUtil> _logger;
 
@@ -34,8 +121,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
     {
         ArgumentException.ThrowIfNullOrEmpty(accountId);
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Listing KV namespaces for account {AccountId}", accountId);
+        _logListNamespacesDebug(_logger, accountId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
 
         try
@@ -45,7 +131,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to list KV namespaces for account {AccountId}", accountId);
+            _logListNamespacesFailed(_logger, accountId, ex);
             throw;
         }
     }
@@ -56,7 +142,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrEmpty(accountId);
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(title);
-        _logger.LogInformation("Creating KV namespace {Title} for account {AccountId}", title, accountId);
+        _logCreateNamespace(_logger, title, accountId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new WorkersKvCreateNamespaceBody { Title = title };
 
@@ -67,7 +153,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to create KV namespace {Title} for account {AccountId}", title, accountId);
+            _logCreateNamespaceFailed(_logger, title, accountId, ex);
             throw;
         }
     }
@@ -78,8 +164,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrEmpty(accountId);
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Getting KV namespace {NamespaceId} for account {AccountId}", namespaceId, accountId);
+        _logGetNamespaceDebug(_logger, namespaceId, accountId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         try
         {
@@ -88,8 +173,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to get KV namespace {NamespaceId} for account {AccountId}", namespaceId,
-                accountId);
+            _logGetNamespaceFailed(_logger, namespaceId, accountId, ex);
             throw;
         }
     }
@@ -101,8 +185,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
         ArgumentException.ThrowIfNullOrEmpty(title);
-        _logger.LogInformation("Renaming KV namespace {NamespaceId} to {Title} for account {AccountId}", namespaceId,
-            title, accountId);
+        _logRenameNamespace(_logger, namespaceId, title, accountId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new WorkersKvCreateRenameNamespaceBody { Title = title };
         try
@@ -112,8 +195,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to rename KV namespace {NamespaceId} for account {AccountId}", namespaceId,
-                accountId);
+            _logRenameNamespaceFailed(_logger, namespaceId, accountId, ex);
             throw;
         }
     }
@@ -124,7 +206,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrEmpty(accountId);
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
-        _logger.LogInformation("Deleting KV namespace {NamespaceId} for account {AccountId}", namespaceId, accountId);
+        _logDeleteNamespace(_logger, namespaceId, accountId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         try
         {
@@ -133,8 +215,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to delete KV namespace {NamespaceId} for account {AccountId}", namespaceId,
-                accountId);
+            _logDeleteNamespaceFailed(_logger, namespaceId, accountId, ex);
             throw;
         }
     }
@@ -146,8 +227,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
         ArgumentException.ThrowIfNullOrEmpty(keyName);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Getting KV value for key {KeyName} in namespace {NamespaceId}", keyName, namespaceId);
+        _logGetValueDebug(_logger, keyName, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         try
         {
@@ -156,21 +236,17 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (WorkersKvApiResponseCommonFailure ex) when (ex.ResponseStatusCode == 404)
         {
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("KV value for key {KeyName} in namespace {NamespaceId} was not found", keyName,
-                    namespaceId);
+            _logGetValueNotFound(_logger, keyName, namespaceId, null);
             return null;
         }
         catch (WorkersKvApiResponseCommonFailure ex)
         {
-            _logger.LogError(ex, "Failed to get KV value for key {KeyName} in namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logGetValueFailed(_logger, keyName, namespaceId, ex);
             throw CreateFailureException("get", keyName, namespaceId, ex);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to get KV value for key {KeyName} in namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logGetValueFailed(_logger, keyName, namespaceId, ex);
             throw;
         }
     }
@@ -196,8 +272,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
         ArgumentException.ThrowIfNullOrEmpty(keyName); 
         ArgumentNullException.ThrowIfNull(value);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Putting KV value for key {KeyName} in namespace {NamespaceId}", keyName, namespaceId);
+        _logPutValueDebug(_logger, keyName, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var multipartBody = new MultipartBody();
         multipartBody.AddOrReplacePart("value", "text/plain", value);
@@ -221,14 +296,12 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (WorkersKvApiResponseCommonFailure ex)
         {
-            _logger.LogError(ex, "Failed to put KV value for key {KeyName} in namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logPutValueFailed(_logger, keyName, namespaceId, ex);
             throw CreateFailureException("put", keyName, namespaceId, ex);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to put KV value for key {KeyName} in namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logPutValueFailed(_logger, keyName, namespaceId, ex);
             throw;
         }
     }
@@ -240,8 +313,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
         ArgumentException.ThrowIfNullOrEmpty(keyName);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Deleting KV key {KeyName} from namespace {NamespaceId}", keyName, namespaceId);
+        _logDeleteKeyDebug(_logger, keyName, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         try
         {
@@ -250,19 +322,16 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (WorkersKvApiResponseCommonFailure ex) when (ex.ResponseStatusCode == 404)
         {
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("KV key {KeyName} in namespace {NamespaceId} was already absent", keyName, namespaceId);
+            _logDeleteKeyNotFound(_logger, keyName, namespaceId, null);
         }
         catch (WorkersKvApiResponseCommonFailure ex)
         {
-            _logger.LogError(ex, "Failed to delete KV key {KeyName} from namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logDeleteKeyFailed(_logger, keyName, namespaceId, ex);
             throw CreateFailureException("delete", keyName, namespaceId, ex);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to delete KV key {KeyName} from namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logDeleteKeyFailed(_logger, keyName, namespaceId, ex);
             throw;
         }
     }
@@ -274,24 +343,35 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrEmpty(accountId);
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Listing KV keys in namespace {NamespaceId}", namespaceId);
+        _logListKeysDebug(_logger, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         try
         {
-            return await client.Accounts[accountId].Storage.Kv.Namespaces[namespaceId].Keys.GetAsync(config =>
+            var builder = client.Accounts[accountId].Storage.Kv.Namespaces[namespaceId].Keys;
+
+            if (prefix is null && limit is null && cursor is null)
+                return await builder.GetAsync(cancellationToken: cancellationToken).NoSync();
+
+            // Keep the captured query values off the unfiltered path.
             {
-                if (prefix != null)
-                    config.QueryParameters.Prefix = prefix;
-                if (limit.HasValue)
-                    config.QueryParameters.Limit = limit.Value;
-                if (cursor != null)
-                    config.QueryParameters.Cursor = cursor;
-            }, cancellationToken).NoSync();
+                var queryPrefix = prefix;
+                var queryLimit = limit;
+                var queryCursor = cursor;
+
+                return await builder.GetAsync(config =>
+                {
+                    if (queryPrefix != null)
+                        config.QueryParameters.Prefix = queryPrefix;
+                    if (queryLimit.HasValue)
+                        config.QueryParameters.Limit = queryLimit.Value;
+                    if (queryCursor != null)
+                        config.QueryParameters.Cursor = queryCursor;
+                }, cancellationToken).NoSync();
+            }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to list KV keys in namespace {NamespaceId}", namespaceId);
+            _logListKeysFailed(_logger, namespaceId, ex);
             throw;
         }
     }
@@ -303,8 +383,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrEmpty(namespaceId);
         ArgumentException.ThrowIfNullOrEmpty(keyName);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Getting KV metadata for key {KeyName} in namespace {NamespaceId}", keyName, namespaceId);
+        _logGetKeyMetadataDebug(_logger, keyName, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         try
         {
@@ -313,21 +392,17 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (WorkersKvApiResponseCommonFailure ex) when (ex.ResponseStatusCode == 404)
         {
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("KV metadata for key {KeyName} in namespace {NamespaceId} was not found", keyName,
-                    namespaceId);
+            _logGetKeyMetadataNotFound(_logger, keyName, namespaceId, null);
             return null;
         }
         catch (WorkersKvApiResponseCommonFailure ex)
         {
-            _logger.LogError(ex, "Failed to get KV metadata for key {KeyName} in namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logGetKeyMetadataFailed(_logger, keyName, namespaceId, ex);
             throw CreateFailureException("get metadata for", keyName, namespaceId, ex);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to get KV metadata for key {KeyName} in namespace {NamespaceId}", keyName,
-                namespaceId);
+            _logGetKeyMetadataFailed(_logger, keyName, namespaceId, ex);
             throw;
         }
     }
@@ -342,8 +417,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentNullException.ThrowIfNull(keys);
         if (keys.Count > 100)
             throw new ArgumentException("Maximum 100 keys allowed for bulk get.", nameof(keys));
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Bulk getting {Count} KV keys from namespace {NamespaceId}", keys.Count, namespaceId);
+        _logBulkGetDebug(_logger, keys.Count, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new WorkersKvNamespaceGetMultipleKeyValuePairsRequest
         {
@@ -358,7 +432,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to bulk get KV keys from namespace {NamespaceId}", namespaceId);
+            _logBulkGetFailed(_logger, namespaceId, ex);
             throw;
         }
     }
@@ -372,8 +446,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentNullException.ThrowIfNull(pairs);
         if (pairs.Count > 10000)
             throw new ArgumentException("Maximum 10,000 pairs allowed for bulk put.", nameof(pairs));
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Bulk putting {Count} KV pairs to namespace {NamespaceId}", pairs.Count, namespaceId);
+        _logBulkPutDebug(_logger, pairs.Count, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new List<WorkersKvBulkWriteItem>(pairs);
         try
@@ -383,7 +456,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to bulk put KV pairs to namespace {NamespaceId}", namespaceId);
+            _logBulkPutFailed(_logger, namespaceId, ex);
             throw;
         }
     }
@@ -397,8 +470,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         ArgumentNullException.ThrowIfNull(keys);
         if (keys.Count > 10000)
             throw new ArgumentException("Maximum 10,000 keys allowed for bulk delete.", nameof(keys));
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Bulk deleting {Count} KV keys from namespace {NamespaceId}", keys.Count, namespaceId);
+        _logBulkDeleteDebug(_logger, keys.Count, namespaceId, null);
         CloudflareOpenApiClient client = await _clientUtil.Get(apiKey, cancellationToken).NoSync();
         var body = new List<string>(keys);
         try
@@ -408,7 +480,7 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to bulk delete KV keys from namespace {NamespaceId}", namespaceId);
+            _logBulkDeleteFailed(_logger, namespaceId, ex);
             throw;
         }
     }
@@ -428,15 +500,35 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
         if (errors == null || errors.Count == 0)
             return exception.Message;
 
-        return string.Join("; ", errors.Select(error =>
+        if (errors.Count == 1)
         {
-            if (error.Code.HasValue && !string.IsNullOrWhiteSpace(error.Message))
-                return $"{error.Code}: {error.Message}";
+            WorkersKvMessagesItem error = errors[0];
+            if (error.Code is not { } code)
+                return error.Message ?? exception.Message;
 
-            if (error.Code.HasValue)
-                return error.Code.Value.ToString();
+            return string.IsNullOrWhiteSpace(error.Message) ? code.ToString() : $"{code}: {error.Message}";
+        }
 
-            return error.Message ?? exception.Message;
-        }));
+        var message = new StringBuilder();
+        bool first = true;
+        foreach (var error in errors)
+        {
+            if (!first)
+                message.Append("; ");
+            first = false;
+
+            if (error.Code is { } code)
+            {
+                message.Append(code);
+                if (!string.IsNullOrWhiteSpace(error.Message))
+                    message.Append(": ").Append(error.Message);
+            }
+            else
+            {
+                message.Append(error.Message ?? exception.Message);
+            }
+        }
+
+        return message.ToString();
     }
 }
