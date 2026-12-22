@@ -10,7 +10,7 @@ using Soenneker.Extensions.ValueTask;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
+using Soenneker.Utils.PooledStringBuilders;
 using System.Threading;
 using System.Threading.Tasks;
 using Soenneker.Extensions.Stream;
@@ -509,26 +509,35 @@ public sealed class CloudflareWorkersKvUtil : ICloudflareWorkersKvUtil
             return string.IsNullOrWhiteSpace(error.Message) ? code.ToString() : $"{code}: {error.Message}";
         }
 
-        var message = new StringBuilder();
-        bool first = true;
-        foreach (var error in errors)
+        var message = new PooledStringBuilder(stackalloc char[256]);
+        try
         {
-            if (!first)
-                message.Append("; ");
-            first = false;
+            for (int i = 0; i < errors.Count; i++)
+            {
+                if (i != 0)
+                    message.Append(';', ' ');
 
-            if (error.Code is { } code)
-            {
-                message.Append(code);
-                if (!string.IsNullOrWhiteSpace(error.Message))
-                    message.Append(": ").Append(error.Message);
+                WorkersKvMessagesItem error = errors[i];
+                if (error.Code is { } code)
+                {
+                    message.Append(code, provider: System.Globalization.CultureInfo.CurrentCulture);
+                    if (!string.IsNullOrWhiteSpace(error.Message))
+                    {
+                        message.Append(':', ' ');
+                        message.Append(error.Message);
+                    }
+                }
+                else
+                {
+                    message.Append(error.Message ?? exception.Message);
+                }
             }
-            else
-            {
-                message.Append(error.Message ?? exception.Message);
-            }
+
+            return message.ToString();
         }
-
-        return message.ToString();
+        finally
+        {
+            message.Dispose(clear: true);
+        }
     }
 }
